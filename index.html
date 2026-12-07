@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plug-in Solar Checker</title>
+<meta name="claude:search" content="A lookup tool that tells you whether plug-in (balcony) solar is legal in a US state, searchable by state name or zip code, with what your electric utility requires. A clickable tile map colours every state by status; a result card shows the wattage cap, renter and HOA rules, utility notice steps and certification. Includes kit recommendations with a savings estimate, a renter notice letter generator and a landlord building policy generator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, practical, a utility notice you can trust
+   IDEA: the yellow sticker on an electric meter: status at a glance
+   PICTURE: newspaper tile map of the 50 states + DC, sun-yellow where legal
+   COLOUR and TYPE: white, black, sun yellow #ffc400; Schibsted Grotesk
+   LAYOUT: yellow search band, map + result card, tools in tabs, law table, notes */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111);--ink:light-dark(#111,#f2f2f2);--sun:#ffc400;--sunlt:light-dark(#ffe58f,#6b5510);--mute:light-dark(#eceae4,#262626);--line:light-dark(#d9d6cc,#3a3a3a);--soft:light-dark(#5c5a55,#a9a7a0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;text-wrap:balance;margin:0}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.small{font-size:13px;color:var(--soft)}
+.scroll{overflow-x:auto}
+input,select,textarea{font:inherit;font-size:16px;padding:10px 12px;min-height:44px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.btn{font:inherit;font-weight:800;font-size:15px;padding:0 18px;min-height:44px;border:0;border-radius:8px;background:var(--ink);color:var(--bg);cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{background:var(--sun);color:#111}
+.top h1{font-size:clamp(32px,5vw,52px);font-weight:800;max-width:16ch}
+.top p{margin:10px 0 22px;max-width:60ch;font-size:17px}
+.srch{display:flex;gap:10px;flex-wrap:wrap;max-width:620px}
+.srch input{flex:1 1 240px;width:auto;font-size:18px;padding:12px 16px;min-height:52px;border:2px solid #111;border-radius:10px;background:#fff;color:#111}
+.srch button{font:inherit;font-weight:800;font-size:17px;padding:0 22px;min-height:52px;border:0;border-radius:10px;background:#111;color:var(--sun);cursor:pointer}
+.srch input:focus-visible,.srch button:focus-visible{outline:3px solid #111;outline-offset:3px}
+#msg{min-height:1.5em;margin-top:8px;font-weight:600}
+</style>
+<header class="band top"><div class="wrap">
+  <h1>Can I plug in solar here?</h1>
+  <p>Check whether plug-in (balcony) solar is legal where you live, what your utility needs from you, which kits fit, and what it could save.</p>
+  <form class="srch" id="f" autocomplete="off">
+    <label for="q" class="small" style="flex-basis:100%;color:#111">Zip code or state</label>
+    <input id="q" inputmode="text" placeholder="e.g. 94110, Colorado or NJ">
+    <button type="submit">Check</button>
+  </form>
+  <div id="msg" role="status"></div>
+</div></header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:820px){.main{grid-template-columns:minmax(0,1fr)}}
+.map{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
+.t{aspect-ratio:1;border:0;border-radius:6px;font:inherit;font-weight:800;font-size:clamp(10px,1.4vw,15px);cursor:pointer;background:var(--mute);color:var(--ink);display:grid;place-items:center;padding:0;transition:transform .15s}
+.t:hover{transform:scale(1.08)}
+.t.in{background:var(--sun);color:#111}.t.soon{background:var(--sunlt);color:var(--ink);box-shadow:inset 0 0 0 2px var(--sun)}
+.t.pend{background:var(--bg);box-shadow:inset 0 0 0 2px var(--soft)}
+.t.on{outline:3px solid var(--ink);outline-offset:2px}
+.key{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px;font-size:14px}
+.key span{display:inline-flex;align-items:center;gap:7px}
+.key i{width:16px;height:16px;border-radius:4px;display:inline-block}
+.card{border:2px solid var(--ink);border-radius:14px;padding:clamp(18px,2.5vw,28px)}
+.st{display:inline-block;font-weight:800;font-size:14px;padding:4px 10px;border-radius:999px;margin-bottom:10px}
+.st.in{background:var(--sun);color:#111}.st.soon{background:var(--sunlt);color:var(--ink)}.st.pend,.st.none,.st.died{background:var(--mute);color:var(--ink)}
+.card h2{font-size:clamp(28px,3.4vw,40px);font-weight:800}
+.cap{font-size:clamp(40px,6vw,60px);font-weight:800;line-height:1;margin:16px 0 4px}
+dl.kv{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:8px 14px;margin:18px 0 0}
+dl.kv dt{color:var(--soft);font-size:14px}dl.kv dd{margin:0}
+.sub{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.sub label{font-weight:600;display:block;margin-bottom:6px}
+.ubox{margin-top:12px;background:var(--mute);border-radius:10px;padding:14px 16px}
+.ubox p{margin:0 0 8px}.ubox p:last-child{margin:0}
+.ubox a{color:inherit;font-weight:600;overflow-wrap:anywhere}
+#kw{max-width:9em}#kv{margin-top:8px;font-weight:600}
+</style>
+<section class="band"><div class="wrap main">
+  <div>
+    <div class="map" id="map" aria-label="Map of US states, click a state"></div>
+    <div class="key">
+      <span><i style="background:var(--sun)"></i>Legal now</span>
+      <span><i style="background:var(--sunlt);box-shadow:inset 0 0 0 2px var(--sun)"></i>Signed, starts soon</span>
+      <span><i style="box-shadow:inset 0 0 0 2px var(--soft)"></i>Bill pending</span>
+      <span><i style="background:var(--mute)"></i>No law</span>
+    </div>
+    <p class="small">Status as of December 7, 2026. Click a state or search above.</p>
+  </div>
+  <article class="card" id="card" aria-live="polite"></article>
+</div></section>
+
+<style>
+.tools{border-top:1px solid var(--line)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 22px}
+.tab{font:inherit;font-weight:800;font-size:16px;min-height:44px;padding:0 18px;border-radius:999px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.tools h2{font-size:clamp(26px,3vw,34px);font-weight:800}
+.pane[hidden]{display:none}
+.warn{background:var(--sunlt);border-radius:10px;padding:12px 16px;margin-bottom:16px}
+.kits{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
+.kit{border:2px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.kit.fit{border-color:var(--ink)}
+.kit h3{font-size:18px;font-weight:800}
+.kit .w{font-size:28px;font-weight:800;line-height:1}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--mute);width:fit-content}
+.tag.ok{background:var(--sun);color:#111}
+.kit p{margin:0;font-size:14px}
+.kit .buy{margin-top:auto;padding-top:8px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start}
+@media(max-width:820px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.form label{font-weight:600;font-size:14px;display:grid;gap:4px}
+.big{font-size:clamp(36px,5vw,52px);font-weight:800;line-height:1}
+pre.doc{white-space:pre-wrap;background:var(--mute);border-radius:10px;padding:16px;font:15px/1.55 "Schibsted Grotesk",system-ui,sans-serif;margin:0 0 10px;max-height:520px;overflow:auto}
+.chk{display:grid;gap:8px;margin:10px 0}
+.chk label{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.chk input{width:22px;min-height:22px;height:22px;flex:none;margin-top:2px}
+</style>
+<section class="band tools"><div class="wrap">
+  <h2 id="toolsH">Tools for this state</h2>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="t-kits" aria-controls="p-kits" aria-selected="true">Kits and savings</button>
+    <button class="tab" role="tab" id="t-rent" aria-controls="p-rent" aria-selected="false">Renters</button>
+    <button class="tab" role="tab" id="t-land" aria-controls="p-land" aria-selected="false">Landlords</button>
+  </div>
+
+  <div class="pane" id="p-kits" role="tabpanel" aria-labelledby="t-kits">
+    <div id="kwarn"></div>
+    <div class="kits" id="kits"></div>
+    <p class="small" id="disc" style="margin-top:12px"></p>
+    <div class="grid2 sub" style="margin-top:28px">
+      <div>
+        <h3 style="font-size:22px;font-weight:800;margin-bottom:12px">Estimate yearly savings</h3>
+        <div class="form">
+          <label>Kit output (watts AC)<input id="sw" type="number" min="50" step="10" value="800" inputmode="numeric"></label>
+          <label>Placement<select id="sp"><option value="1">Angled, facing south, no shade</option><option value=".7" selected>Hanging on a balcony railing</option><option value=".45">Partly shaded or facing east/west</option></select></label>
+          <label>Electricity price (cents per kWh)<input id="sr" type="number" min="1" step=".1" inputmode="decimal"></label>
+          <label>Share of output you use at home<select id="su"><option value=".95">Almost all (someone home, fridge, AC)</option><option value=".8" selected>Most</option><option value=".6">About half (empty most days)</option></select></label>
+        </div>
+      </div>
+      <div>
+        <div class="big" id="sv">$0</div>
+        <div class="small">per year, rough estimate</div>
+        <p id="sx" style="margin:12px 0 0"></p>
+        <p class="small" style="margin-top:10px">Assumes about 1.3 kWh a year per watt in the sunny West and 1.1 elsewhere for a well-placed panel. Most laws give no credit for power you send back to the grid, so only what you use counts. Price defaults to the state's average residential rate in September 2026 (US Energy Information Administration).</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane" id="p-rent" role="tabpanel" aria-labelledby="t-rent" hidden>
+    <div class="grid2">
+      <div>
+        <h3 style="font-size:22px;font-weight:800;margin-bottom:6px">Notice letter to your landlord</h3>
+        <p id="rnote" style="margin:0 0 14px"></p>
+        <div class="form">
+          <label>Your name<input id="r1" placeholder="Alex Rivera"></label>
+          <label>Landlord or manager<input id="r2" placeholder="Maple Street Properties"></label>
+          <label>Address and unit<input id="r3" placeholder="120 Maple St, Apt 4B"></label>
+          <label>Kit make and model<input id="r4" placeholder="Bright Saver 360 W kit"></label>
+          <label>Kit output (watts)<input id="r5" type="number" min="1" value="360" inputmode="numeric"></label>
+          <label>Planned install date<input id="r6" type="date"></label>
+          <label>Where it will go<input id="r7" placeholder="inside the balcony railing, no drilling"></label>
+        </div>
+      </div>
+      <div>
+        <pre class="doc" id="rdoc"></pre>
+        <button class="btn" data-copy="rdoc">Copy letter</button> <span class="small" id="rdoc-c" role="status"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane" id="p-land" role="tabpanel" aria-labelledby="t-land" hidden>
+    <div class="grid2">
+      <div>
+        <h3 style="font-size:22px;font-weight:800;margin-bottom:6px">Building plug-in solar policy</h3>
+        <p id="lnote" style="margin:0 0 14px"></p>
+        <div class="form">
+          <label>Building or company name<input id="l1" placeholder="Maple Street Apartments"></label>
+          <label>Contact for notices<input id="l2" placeholder="manager@example.com"></label>
+          <label>Notice before install (days)<input id="l3" type="number" min="0" value="14" inputmode="numeric"></label>
+        </div>
+        <div class="chk" id="lchk">
+          <label><input type="checkbox" value="mount" checked>Mount inside railings or on the floor; no drilling into walls or railings</label>
+          <label><input type="checkbox" value="wind" checked>Secure panels against wind with clamps or weights</label>
+          <label><input type="checkbox" value="cord" checked>No cords across walkways or through fire doors</label>
+          <label><input type="checkbox" value="ins">Tenant shows renters insurance covering the kit</label>
+          <label><input type="checkbox" value="out" checked>Tenant removes the kit and repairs any marks at move-out</label>
+        </div>
+        <div class="sub">
+          <h3 style="font-size:22px;font-weight:800;margin-bottom:12px">What it could save your tenants</h3>
+          <div class="form">
+            <label>Units with a sunny balcony or patio<input id="l4" type="number" min="1" value="24" inputmode="numeric"></label>
+            <label>Kit size per unit (watts)<input id="l5" type="number" min="50" step="10" value="800" inputmode="numeric"></label>
+          </div>
+          <div class="big" id="lv" style="margin-top:14px">$0</div>
+          <div class="small">a year across the building, using the savings settings in Kits and savings</div>
+        </div>
+      </div>
+      <div>
+        <pre class="doc" id="ldoc"></pre>
+        <button class="btn" data-copy="ldoc">Copy policy</button> <span class="small" id="ldoc-c" role="status"></span>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.laws h2{font-size:clamp(26px,3vw,34px);font-weight:800;margin-bottom:16px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--soft);font-weight:600}
+td.n{white-space:nowrap;font-weight:800}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--mute)}
+</style>
+<section class="band laws" style="padding-top:0"><div class="wrap">
+  <h2>Ten states have plug-in solar laws</h2>
+  <table class="stack"><thead><tr><th>State</th><th>Law</th><th>Starts</th><th>Max size</th><th>Renters and HOAs</th><th>Utility notice</th></tr></thead><tbody id="tb"></tbody></table>
+</div></section>
+
+<style>
+.notes{border-top:1px solid var(--line)}
+.notes .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px}
+.notes h3{font-size:18px;font-weight:800;margin-bottom:6px}
+.notes p{margin:0;max-width:62ch}
+.notes a{color:inherit}
+</style>
+<section class="band notes"><div class="wrap cols">
+  <div><h3>What these laws do</h3><p>They treat a small solar kit that plugs into a regular outlet like an appliance, so you can use it without the utility interconnection agreement, permits and fees that rooftop systems need. Every law requires a kit certified by UL or another nationally recognized testing lab.</p></div>
+  <div><h3>About certification</h3><p>UL 3700 is the safety standard written for plug-in solar. As of early December 2026, some microinverters carry a UL 3700 certificate, but no complete kit has whole-system certification. "Compliant" is the maker's own claim; ask the seller for the certificate number and the lab's name, and look it up yourself.</p></div>
+  <div><h3>Before you buy</h3><p>This is a summary, not legal advice. Rules change, and your utility, landlord or building may have extra requirements. Sources: state bill texts as summarized by Solar.com, the Maryland PSC's utility list, PG&amp;E's October 2026 plug-in solar post, product listings compiled by PluginSolarCheck and Plugshine, and EIA price data. Zip lookup uses the first three digits; utility suggestions are a guess, so check your bill.</p></div>
+</div></section>
+
+<script>
+{
+/* Affiliate links: paste each product's affiliate URL between the quotes. Empty = no buy button. */
+const AFF={ez1:"",brightsaver:"",mango:"",ecoflow:"",craftstrom:""};
+
+const T={
+UT:["Utah","in","HB 340","May 7, 2025",1200,"1,200 W","No protections","Not required; no interconnection agreement or utility fees","Not specified in the law"],
+ME:["Maine","in","LD 1730","July 29, 2026",1200,"420 W plug-and-play; up to 1,200 W with a licensed electrician and a dedicated outlet","No protections","Within 30 days, for kits over 420 W","UL 3700 or equivalent"],
+MD:["Maryland","in","HB 1532","July 1, 2026",1200,"1,200 W per meter","No protections","Before installing, with a certification of the kit's safety features and maximum output; utility may require a disconnect switch in some cases","UL or another national testing lab"],
+VT:["Vermont","in","S.202","July 1, 2026",1200,"1,200 W per meter, homes with smart meters only","Renters give 10 days' notice and landlords can set reasonable rules; HOA covenants can't ban kits","Not specified","UL 3700 or equivalent"],
+CO:["Colorado","in","HB26-1007","August 12, 2026",1920,"1,920 W per address; kits of 391 W or less plug into a standard outlet, larger ones may need an electrician or permit","Landlords and HOAs can't unreasonably ban kits, from January 1, 2027","Utility may ask for notice","UL or another national testing lab"],
+CT:["Connecticut","in","HB 5340","October 1, 2026",1200,"1,200 W, one kit per meter","No protections","Not specified. Without a net-metering meter, power you send back can be billed as usage","Not specified"],
+VA:["Virginia","soon","HB 395 / SB 250","January 1, 2027",1200,"1,200 W","Landlords with more than 4 rental units can't ban kits; no HOA or condo protections","Before installing","UL or another national testing lab"],
+NH:["New Hampshire","soon","SB 540","January 1, 2027",1200,"1,200 W","No protections","Utility may ask you to register the kit","UL or another national testing lab"],
+CA:["California","soon","SB 868","January 1, 2027 (exemption ends January 1, 2030)",1200,"1,200 W per home","No protections","Utility may ask you to register through a simple online form","Whole kit certified as a complete plug-in system, including a certified shut-off"],
+NJ:["New Jersey","soon","S 2368","March 1, 2027",1200,"1,200 W per home","Landlords and HOAs can't ban kits; renters who pay their own electric bill give 14 days' written notice","Not specified","UL 3700 or equivalent"]};
+const P={NY:"The SUNNY Act passed the legislature in May 2026 and, as of late November, was waiting for the governor's signature. It would allow kits up to 1,200 W, with notice to the utility within 30 days.",
+MA:"H.5175 / S.3143, which includes a 1,200 W plug-in provision, was in a House-Senate conference committee as of October 2026.",
+IL:"HB 4371 / SB 3104 stalled in 2026.",MI:"HB 5764 is in committee.",NC:"H 1129 / S 957 are in committee.",OH:"HB 755 / SB 383 are in committee.",PA:"HB 1971 is in committee.",DC:"B26-0602 (the GRID Act) is in committee."};
+const D="AK AZ DE GA ID IN IA MO NM OR SC WY HI MN OK RI WA".split(" ");
+const STRICT=["ME","VT","NJ","CA"],WEST=["CA","UT","CO","AZ","NV","NM"];
+const N={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming"};
+/* EIA residential average price, cents/kWh, September 2026 */
+const R={AL:16.64,AK:28,AZ:14.92,AR:14.54,CA:30.86,CO:17.88,CT:27.09,DE:18.89,DC:25.82,FL:14.74,GA:16.27,HI:48.31,ID:14.39,IL:19.14,IN:17.05,IA:14.99,KS:15.83,KY:13.54,LA:13.33,ME:31.29,MD:21.54,MA:30.97,MI:23.17,MN:17.37,MS:14.47,MO:16.01,MT:15.69,NE:13.87,NV:13.25,NH:29.17,NJ:24.64,NM:16.96,NY:28.42,NC:15.41,ND:14.29,OH:19.09,OK:15.22,OR:15.73,PA:22.2,RI:29.93,SC:16.5,SD:16.31,TN:13.29,TX:15.91,UT:13.41,VT:24.83,VA:17.74,WA:15,WV:16.23,WI:19.42,WY:14.96};
+/* Utilities: [id, name, what to do, link text, link url] */
+const MDPSC="https://psc.maryland.gov/regulated-utilities/electricity/renewable-energy/balcony-solar/";
+const NYTXT="The SUNNY Act isn't law yet, so there's no plug-in pathway today: anything that feeds power into your home's wiring needs a standard interconnection agreement. If the governor signs it, you'd notify the utility within 30 days of installing, with a 1,200 W cap.";
+const CANO="No plug-in solar page or form had been posted as of late November 2026. SB 868 lets it ask for a simple online form (address, make, model and size) but not approval or fees. Check its website in January 2027.";
+const COTXT="State law: no approval or fees, and the utility may ask you to notify it of the kit and its size. Utilities must also accept meter-collar adapters. One kit per address, up to 1,920 W; kits of 391 W or less can plug into a standard outlet, larger ones may need an electrician and permit.";
+const NJTXT="Starting March 1, 2027, the law lets you use a qualifying kit up to 1,200 W with no interconnection agreement, approval or fees, and doesn't require you to notify the utility. There's no credit for power sent back to the grid. Until then, the utility's normal interconnection rules apply.";
+const U={
+CO:[["xcel","Xcel Energy","No plug-in solar page found yet. "+COTXT],["bh","Black Hills Energy","No plug-in solar page found yet. "+COTXT],["csu","Colorado Springs Utilities","One kit per address and per meter, listed by a national testing lab, that shuts off in an outage. Up to 391 W can go in a standard outlet with no approval and usually no electrician; 392 to 1,920 W must meet local electrical and building codes and may need an electrician and permit; over 1,920 W goes through standard solar interconnection. No approval or fee, and no registration form is posted.","Colorado Springs Utilities plug-in solar page","https://www.csu.org/solar-energy-program/plug-in-solar"]],
+NJ:[["pseg-nj","PSE&G",NJTXT],["jcpl","JCP&L",NJTXT],["ace","Atlantic City Electric",NJTXT],["rec","Rockland Electric",NJTXT]],
+CA:[["pge","PG&E","Tell PG&E your address, kit make and model, and system size. Its online form opens January 1, 2027; until then email plugin_solar@pge.com. PG&E gives no bill credit for power sent back to the grid, says kits with batteries must go through standard interconnection, and asks for a kit whose whole system is certified to UL 3700. It estimates a 1.2 kW kit saves about $50 to $800 a year.","PG&E's plug-in solar post (Oct 14, 2026)","https://www.pge.com/en/newsroom/currents/future-of-energy/does-pg-e-support-plug-in-solar--yes--but-safety-and-consumer-pr.html"],["sce","Southern California Edison",CANO],["sdge","SDG&E",CANO],["ladwp","LADWP","City-owned utilities are covered by SB 868 too. "+CANO],["smud","SMUD","City-owned utilities are covered by SB 868 too. "+CANO]],
+NY:[["coned","Con Edison","Con Edison backed the SUNNY Act. "+NYTXT],["pseg","PSEG Long Island",NYTXT],["ngrid","National Grid",NYTXT],["nyseg","NYSEG",NYTXT]],
+MD:[["bge","BGE","Call the BGE Customer Call Center at 1-800-685-0123 before installing.","Maryland PSC utility list",MDPSC],["pepco","Pepco","Notify Pepco through the Balcony Solar page on pepco.com before installing.","Maryland PSC utility list",MDPSC],["delmarva","Delmarva Power","Notify Delmarva through the Balcony Solar page on delmarva.com before installing.","Maryland PSC utility list",MDPSC],["pe","Potomac Edison","Use the form under Important Notices at firstenergycorp.com/feconnect/maryland.html before installing.","Maryland PSC utility list",MDPSC],["smeco","SMECO","Self-register at smeco.coop/register-your-plug-in-solar/ or email portablesolar@SMECO.coop before installing.","SMECO registration","https://smeco.coop/register-your-plug-in-solar/"],["choptank","Choptank Electric","Email netmetering@choptankelectric.coop or use its solar interconnection application before installing.","Maryland PSC utility list",MDPSC]]};
+const ZU={CO:[[800,806,"xcel"],[809,809,"csu"]],NJ:[[70,73,"pseg-nj"],[84,84,"ace"]],CA:[[936,937,"pge"],[939,939,"pge"],[940,941,"pge"],[943,951,"pge"],[954,955,"pge"],[919,921,"sdge"],[958,958,"smud"]],NY:[[100,104,"coned"],[112,114,"coned"],[110,111,"pseg"],[115,115,"pseg"],[117,119,"pseg"]]};
+/* Kits: id, name, AC watts, price, certification, notes, battery, affiliate key */
+const K=[
+["ez1","APsystems EZ1-LV + two panels",900,"$325 inverter; about $600–900 with two panels","Microinverter CSA-certified to UL 3700 (inverter only). The certificate requires a locking plug and matching outlet, a dedicated 10 A circuit or a Class A GFCI.","Build-your-own. 12-year warranty when registered. Has sold out at times.",0,"ez1"],
+["bs","Bright Saver 360 W kit",360,"$414 for members ($29/yr), $499 otherwise","Hoymiles microinverter described as UL 3700 compliant; whole kit not system-certified.","Nonprofit seller; ships only to states with plug-in solar laws. A one-panel 180 W kit also exists.",0,"brightsaver"],
+["mango","Mango Power S 1200 W",1200,"Price not published","Maker says Intertek certified it to UL 3700 (September 2026 press release; scope not stated).","Four 300 W panels with microinverters and a gateway. 25-year limited warranty. Pre-order.",0,"mango"],
+["eco","EcoFlow STREAM Ultra",800,"About $1,399","UL 1741 and IEEE 1547 listed; UL 3700 in progress as of October 2026.","Includes a 1.92 kWh battery to use midday sun in the evening. Battery kits may need standard interconnection in some places.",1,"ecoflow"],
+["craft","Craftstrom 400 W Plug&Play",350,"About $499","Seller says 'UL 3700 compliant'; no certificate or lab named.","350 W to the outlet from 400 W of panels. 800 W and 1,200 W versions exist.",0,"craftstrom"]];
+const G=[["AK",0,0],["ME",0,11],["VT",1,10],["NH",1,11],["WA",2,1],["ID",2,2],["MT",2,3],["ND",2,4],["MN",2,5],["IL",2,6],["WI",2,7],["MI",2,8],["NY",2,9],["RI",2,10],["MA",2,11],["OR",3,1],["NV",3,2],["WY",3,3],["SD",3,4],["IA",3,5],["IN",3,6],["OH",3,7],["PA",3,8],["NJ",3,9],["CT",3,10],["CA",4,1],["UT",4,2],["CO",4,3],["NE",4,4],["MO",4,5],["KY",4,6],["WV",4,7],["VA",4,8],["MD",4,9],["DE",4,10],["AZ",5,2],["NM",5,3],["KS",5,4],["AR",5,5],["TN",5,6],["NC",5,7],["SC",5,8],["DC",5,9],["OK",6,4],["LA",6,5],["MS",6,6],["AL",6,7],["GA",6,8],["HI",7,0],["TX",7,4],["FL",7,9]];
+const Z=[[5,5,"NY"],[10,27,"MA"],[28,29,"RI"],[30,38,"NH"],[39,49,"ME"],[50,54,"VT"],[55,55,"MA"],[56,59,"VT"],[60,69,"CT"],[70,89,"NJ"],[100,149,"NY"],[150,196,"PA"],[197,199,"DE"],[200,200,"DC"],[201,201,"VA"],[202,205,"DC"],[206,219,"MD"],[220,246,"VA"],[247,268,"WV"],[270,289,"NC"],[290,299,"SC"],[300,319,"GA"],[320,349,"FL"],[350,369,"AL"],[370,385,"TN"],[386,397,"MS"],[398,399,"GA"],[400,427,"KY"],[430,459,"OH"],[460,479,"IN"],[480,499,"MI"],[500,528,"IA"],[530,549,"WI"],[550,567,"MN"],[569,569,"DC"],[570,577,"SD"],[580,588,"ND"],[590,599,"MT"],[600,629,"IL"],[630,658,"MO"],[660,679,"KS"],[680,693,"NE"],[700,714,"LA"],[716,729,"AR"],[730,732,"OK"],[733,733,"TX"],[734,749,"OK"],[750,799,"TX"],[800,816,"CO"],[820,831,"WY"],[832,838,"ID"],[840,847,"UT"],[850,865,"AZ"],[870,884,"NM"],[885,885,"TX"],[889,898,"NV"],[900,961,"CA"],[967,968,"HI"],[970,979,"OR"],[980,994,"WA"],[995,999,"AK"]];
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cls=k=>T[k]?T[k][1]:P[k]?"pend":D.includes(k)?"died":"none";
+const fmt=n=>"$"+Math.round(n).toLocaleString();
+const val=(id,d)=>{const v=$(id).value.trim();return v||d};
+let cur=null,util=null;
+
+$("map").innerHTML=G.map(([k,r,c])=>`<button class="t ${cls(k)}" style="grid-row:${r+1};grid-column:${c+1}" data-k="${k}" aria-label="${N[k]}">${k}</button>`).join("");
+$("tb").innerHTML=Object.entries(T).map(([k,v])=>`<tr data-k="${k}"><td class="n">${esc(v[0])}</td><td>${esc(v[2])}</td><td>${esc(v[3])}</td><td>${esc(v[5])}</td><td>${esc(v[6])}</td><td>${esc(v[7])}</td></tr>`).join("");
+
+function utilHTML(){
+  const list=U[cur],v=T[cur];
+  if(!list)return `<div class="ubox"><p>${v?"Notice under "+esc(N[cur])+" law, for every utility: "+esc(v[7].replace(/^Not specified/,"Not required by the law"))+(/\.$/.test(v[7])?"":"."):"Without a state law, your utility's normal solar interconnection rules apply. Ask it before plugging anything in."}</p><p class="small">Utility-by-utility details for ${esc(N[cur])} are coming.</p></div>`;
+  const u=list.find(x=>x[0]===util);
+  if(!u)return `<p class="small" style="margin-top:8px">Pick your utility to see exactly what it needs.</p>`;
+  return `<div class="ubox"><p><strong>${esc(u[1])}</strong></p><p>${esc(u[2])}</p>${u[4]?`<p class="small">Source: <a href="${esc(u[4])}">${esc(u[3])}</a></p>`:""}</div>`;
+}
+function renderUtil(){const b=$("ub");if(b)b.innerHTML=utilHTML()}
+
+function kitCheck(){
+  const w=parseFloat($("kw")?.value),out=$("kv");if(!out)return;
+  if(!w||w<=0){out.textContent="";return}
+  const v=T[cur];
+  if(!v){out.textContent="No size limit applies yet because the state has no plug-in solar law; your utility's rules decide.";return}
+  if(cur==="ME"&&w<=420)out.textContent="Fits Maine's 420 W plug-and-play tier.";
+  else if(cur==="ME"&&w<=1200)out.textContent="Allowed in Maine with a licensed electrician and a dedicated outlet, and the utility must be told within 30 days.";
+  else out.textContent=w<=v[4]?`Within ${v[0]}'s limit of ${v[4].toLocaleString()} W.`:`Over ${v[0]}'s limit of ${v[4].toLocaleString()} W. Choose a smaller kit.`;
+}
+
+function show(k,via){
+  cur=k;const c=$("card"),s=cls(k);
+  const z=via&&ZU[k]?ZU[k].find(([a,b])=>+via.slice(0,3)>=a&&+via.slice(0,3)<=b):null;
+  util=z?z[2]:(U[k]&&U[k].some(x=>x[0]===util)?util:null);
+  document.querySelectorAll(".t").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
+  const lab={in:"Legal now",soon:"Signed, starts soon",pend:"Bill pending",died:"No law: 2026 bill died",none:"No law"}[s];
+  let h=`<span class="st ${s}">${lab}</span><h2>${esc(N[k])}</h2>`;
+  if(via)h+=`<p class="small">Matched from zip code ${esc(via)}</p>`;
+  const v=T[k];
+  if(v){h+=`<div class="cap">${v[4].toLocaleString()} W</div><div class="small">maximum kit size</div>
+    <dl class="kv"><dt>Law</dt><dd>${esc(v[2])}</dd><dt>${s==="in"?"In effect since":"Takes effect"}</dt><dd>${esc(v[3])}</dd><dt>Size rule</dt><dd>${esc(v[5])}</dd><dt>Renters and HOAs</dt><dd>${esc(v[6])}</dd><dt>Utility notice</dt><dd>${esc(v[7])}</dd><dt>Certification</dt><dd>${esc(v[8])}</dd></dl>`;
+    if(s==="soon")h+=`<p class="small" style="margin-top:14px">Until the start date, plug-in solar is still in a grey area here.</p>`;
+  }else{
+    h+=`<p style="margin-top:14px">${esc(P[k]||(s==="died"?"A plug-in solar bill was filed in 2026 but did not pass. It would need to be refiled in 2027.":"No plug-in solar bill is being tracked here yet."))}</p>
+    <p>Without a law, your utility can require an interconnection review, permits or fees for any solar that connects to your home's wiring. Ask your utility before plugging in.</p>`;
+  }
+  h+=`<div class="sub"><label for="us">Your utility</label>`;
+  if(U[k])h+=`<select id="us"><option value="">Choose…</option>${U[k].map(u=>`<option value="${u[0]}"${u[0]===util?" selected":""}>${esc(u[1])}</option>`).join("")}<option value="other">Another utility</option></select>${z?`<p class="small" style="margin:6px 0 0">Suggested from your zip code. Check your bill to be sure.</p>`:""}`;
+  h+=`<div id="ub"></div></div>`;
+  h+=`<div class="sub"><label for="kw">Check a kit size (watts AC)</label><input id="kw" type="number" min="1" step="10" placeholder="800" inputmode="numeric"><div id="kv" aria-live="polite"></div></div>`;
+  c.innerHTML=h;
+  $("kw").addEventListener("input",kitCheck);
+  if($("us"))$("us").addEventListener("change",e=>{util=e.target.value==="other"?null:e.target.value;if(e.target.value==="other"){$("ub").innerHTML=`<div class="ubox"><p>${v?"Notice under state law: "+esc(v[7].replace(/^Not specified/,"Not required by the law")):"Ask your utility before plugging in."}</p><p class="small">We haven't checked this utility's own process yet.</p></div>`}else renderUtil()});
+  renderUtil();
+  $("toolsH").textContent="Tools for "+N[k];
+  $("sr").value=R[k]??"";
+  renderKits();calc();rentDoc();landDoc();
+  try{localStorage.setItem("pis-last",k)}catch(e){}
+  if(location.hash.slice(1)!==k.toLowerCase())history.replaceState(null,"","#"+k.toLowerCase());
+}
+
+function capFor(k){return T[k]?T[k][4]:null}
+function renderKits(){
+  const cap=capFor(cur),v=T[cur];
+  let w="";
+  if(!v)w=`${esc(N[cur])} has no plug-in solar law, so check with your utility before buying any kit.`;
+  else if(STRICT.includes(cur))w=`${esc(N[cur])}'s law names UL 3700 or whole-system certification. As of early December 2026 no complete kit has whole-system certification, so confirm a kit qualifies before you buy.`;
+  if(cur==="ME")w+=(w?" ":"")+"In Maine, kits over 420 W need a licensed electrician and a dedicated outlet.";
+  if(cur==="CA")w+=" PG&E says kits with batteries need the standard interconnection process.";
+  $("kwarn").innerHTML=w?`<div class="warn">${w}</div>`:"";
+  const ks=[...K].sort((a,b)=>(cap&&a[2]<=cap?0:1)-(cap&&b[2]<=cap?0:1)||a[2]-b[2]);
+  $("kits").innerHTML=ks.map(x=>{
+    const fit=cap?x[2]<=cap:null,link=AFF[x[7]];
+    const tag=fit===null?`<span class="tag">No state limit yet</span>`:fit?`<span class="tag ok">Under ${esc(N[cur])}'s ${cap.toLocaleString()} W cap</span>`:`<span class="tag">Over ${esc(N[cur])}'s cap</span>`;
+    return `<div class="kit${fit?" fit":""}"><h3>${esc(x[1])}</h3><div class="w">${x[2].toLocaleString()} W</div>${tag}<p><strong>${esc(x[3])}</strong></p><p>${esc(x[4])}</p><p class="small">${esc(x[5])}</p>${link?`<div class="buy"><a class="btn" href="${esc(link)}" rel="sponsored noopener">Check price</a></div>`:""}</div>`}).join("");
+  $("disc").textContent=Object.values(AFF).some(Boolean)?"Some buy links are affiliate links: we may earn a commission at no cost to you. Picks are not paid placements.":"Kit details come from seller listings and independent trackers; prices change often.";
+}
+
+function yearly(watts){
+  const per=WEST.includes(cur)?1.3:1.1,pl=+$("sp").value,use=+$("su").value,rate=parseFloat($("sr").value)||0;
+  return watts*per*pl*use*rate/100;
+}
+function calc(){
+  const w=parseFloat($("sw").value)||0,y=yearly(w),kwh=Math.round(w*(WEST.includes(cur)?1.3:1.1)*+$("sp").value);
+  $("sv").textContent=fmt(y);
+  const cap=capFor(cur);
+  $("sx").textContent=`About ${kwh.toLocaleString()} kWh a year from the panels.`+(cap&&w>cap?` That's over ${N[cur]}'s ${cap.toLocaleString()} W limit.`:"");
+  const units=parseFloat($("l4").value)||0,lw=parseFloat($("l5").value)||0;
+  $("lv").textContent=fmt(units*yearly(lw));
+}
+
+function today(){const d=new Date();return d.toLocaleDateString("en-US",{year:"numeric",month:"long",day:"numeric"})}
+function rentDoc(){
+  const v=T[cur],nd={VT:10,NJ:14}[cur];
+  $("rnote").textContent=!v?`${N[cur]} has no plug-in solar law, so a landlord can say no. A polite request still helps.`:
+    nd?`${N[cur]} requires ${nd} days' ${cur==="NJ"?"written ":""}notice to your landlord.`+(cur==="NJ"?" The protection applies if you pay your own electric bill.":""):
+    `${N[cur]}'s law doesn't require notice to your landlord, but giving it in writing avoids disputes. Renter protections: ${v[6].charAt(0).toLowerCase()+v[6].slice(1)}.`;
+  const d=$("r6").value?new Date($("r6").value+"T12:00").toLocaleDateString("en-US",{year:"numeric",month:"long",day:"numeric"}):"[install date]";
+  const law=v?`${N[cur]}'s plug-in solar law (${v[2]})`:"";
+  $("rdoc").textContent=`${today()}
+
+To: ${val("r2","[landlord or manager]")}
+From: ${val("r1","[your name]")}, ${val("r3","[address and unit]")}
+
+Re: Notice of plug-in solar installation
+
+I plan to install a small plug-in solar kit at my unit on or after ${d}.
+
+Kit: ${val("r4","[make and model]")}, ${val("r5","[watts]")} watts AC output
+Location: ${val("r7","[where it will go]")}
+
+${v?`The kit is within the size limit set by ${law} and carries the certification the law requires. `:""}It plugs into a standard outlet, needs no changes to the building's wiring, and shuts off automatically if grid power goes out. I will secure it against wind, keep cords clear of walkways, and remove it and repair any marks when I move out.
+
+${v&&/can't (unreasonably )?ban/.test(v[6])?`Under ${law}, a landlord can't ${/unreasonably/.test(v[6])?"unreasonably ":""}prohibit a qualifying kit${cur==="VA"?" when the owner has more than 4 rental units":""}. `:""}Please let me know if you have any reasonable requirements for mounting or placement.
+
+Thank you,
+${val("r1","[your name]")}`;
+}
+function landDoc(){
+  const v=T[cur];
+  $("lnote").textContent=!v?`${N[cur]} has no plug-in solar law yet. A clear policy now lets tenants ask with confidence.`:
+    `${N[cur]} renter rule: ${v[6].charAt(0).toLowerCase()+v[6].slice(1)}. Keep rules reasonable and about safety and property.`;
+  const on=[...$("lchk").querySelectorAll("input:checked")].map(i=>i.value),nd=val("l3","14");
+  const R1={mount:"Mount panels inside balcony railings or on the floor of the balcony or patio. Do not drill into walls, railings or the building's exterior.",wind:"Secure panels against wind with clamps, straps or ballast weights.",cord:"Do not run cords across walkways, through fire doors or under rugs.",ins:"Show proof of renters insurance that covers the kit before installing.",out:"Remove the kit and repair any marks when you move out."};
+  let n=1;const rules=[
+    `Use only a kit certified by UL or another nationally recognized testing lab${v?`, within ${N[cur]}'s ${v[4].toLocaleString()} W limit`:", up to 1,200 W"}, with one kit per electric meter.`,
+    "Plug the kit into a standard outlet. Do not alter the unit's wiring or use extension cords.",
+    ...on.map(k=>R1[k]),
+    `Tell us in writing at least ${nd} days before installing, with the kit's make, model and wattage${v&&!/^Not/.test(v[7])?`, and follow any notice your utility requires (${v[7].charAt(0).toLowerCase()+v[7].slice(1)})`:""}.`];
+  $("ldoc").textContent=`${val("l1","[building name]")}: Plug-in solar policy
+Effective ${today()}
+
+Residents may use a small plug-in (balcony) solar kit to lower their electric bill, following these rules:
+
+${rules.map(r=>`${n++}. ${r}`).join("\n")}
+
+Send notices and questions to ${val("l2","[contact]")}. We will reply within 7 days with any reasonable placement requirements.${v?`
+
+This policy is meant to follow ${N[cur]}'s plug-in solar law (${v[2]}). It is not legal advice.`:""}`;
+}
+
+function find(q){
+  q=q.trim();const m=$("msg");m.textContent="";
+  if(!q)return;
+  const d=q.replace(/\D/g,"");
+  if(/^\d{3,5}(-\d{4})?$/.test(q)){
+    const z=parseInt(d.slice(0,3),10),hit=Z.find(([a,b])=>z>=a&&z<=b);
+    if(hit)return show(hit[2],d.slice(0,5));
+    m.textContent=z>=6&&z<=9?"That zip is in Puerto Rico or the US Virgin Islands, which this tool doesn't cover yet.":"That doesn't look like a US zip code in a state. Try a state name.";return;
+  }
+  const u=q.toUpperCase();
+  if(N[u])return show(u);
+  const k=Object.keys(N).find(k=>N[k].toLowerCase()===q.toLowerCase())||Object.keys(N).find(k=>N[k].toLowerCase().startsWith(q.toLowerCase()));
+  if(k)return show(k);
+  m.textContent="No match. Try a 5-digit zip code, a state name or a two-letter abbreviation.";
+}
+
+$("f").addEventListener("submit",e=>{e.preventDefault();find($("q").value)});
+$("map").addEventListener("click",e=>{const b=e.target.closest(".t");if(b)show(b.dataset.k)});
+$("tb").addEventListener("click",e=>{const r=e.target.closest("tr");if(r){show(r.dataset.k);$("card").scrollIntoView({behavior:"smooth",block:"nearest"})}});
+document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>{
+  document.querySelectorAll(".tab").forEach(x=>x.setAttribute("aria-selected",x===t));
+  document.querySelectorAll(".pane").forEach(p=>p.hidden=p.id!==t.getAttribute("aria-controls"));
+}));
+["sw","sp","sr","su","l4","l5"].forEach(id=>$(id).addEventListener("input",calc));
+["r1","r2","r3","r4","r5","r6","r7"].forEach(id=>$(id).addEventListener("input",rentDoc));
+["l1","l2","l3"].forEach(id=>$(id).addEventListener("input",landDoc));
+$("lchk").addEventListener("change",landDoc);
+document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",async()=>{
+  const id=b.dataset.copy,s=$(id+"-c");
+  try{await navigator.clipboard.writeText($(id).textContent);s.textContent="Copied"}catch(e){s.textContent="Select the text and copy it manually"}
+  setTimeout(()=>s.textContent="",2500);
+}));
+window.addEventListener("hashchange",()=>{const h=location.hash.slice(1).toUpperCase();if(N[h]&&h!==cur)show(h)});
+let start=location.hash.slice(1).toUpperCase();
+if(!N[start]){try{start=localStorage.getItem("pis-last")}catch(e){start=null}}
+show(N[start]?start:"CA");
+}
+</script>
+</body>
+</html>
